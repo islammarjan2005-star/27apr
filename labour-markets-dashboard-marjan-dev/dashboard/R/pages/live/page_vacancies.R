@@ -29,6 +29,10 @@ vacancies_ui <- function(id) {
                   div(class = "govuk-grid-row",
                     div(class = "govuk-grid-column-full",
                     tags$section(id = "section-vacancies-industry",
+                    div(class = "govuk-grid-row",
+                      vacancies_all_kpi_card_ui(ns("vacancies_all_card")),
+                      vacancies_services_kpi_card_ui(ns("vacancies_services_card"))
+                    ),
                     vacancies_industry_stats_card_ui(ns("vacancies_industry_card"))
                     )))
         ))
@@ -37,6 +41,8 @@ vacancies_ui <- function(id) {
 
 vacancies_server <- function(id) {
   moduleServer(id, function(input, output, session) {
+    vacancies_all_kpi_card_server("vacancies_all_card")
+    vacancies_services_kpi_card_server("vacancies_services_card")
     vacancies_industry_stats_card_server("vacancies_industry_card")
   })
 }

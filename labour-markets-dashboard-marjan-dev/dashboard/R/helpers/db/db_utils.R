@@ -58,7 +58,7 @@ get_latest_value_eq <- function(
   filter_value,    # scalar exact value
   value_col,       # numeric column to return
   mode = c("latest", "diff"),                # calc mode
-  parse_mode = c("none", "MMM-MMM YYYY", "MMM YYYY", "MMM YY"),  # date parser
+  parse_mode = c("none", "MMM-MMM YYYY", "MMM YYYY", "MMM YY", "MMM YY (p)"),  # date parser
   pool = APP_DB$pool,
   with_tooltip = FALSE,                      # when TRUE (and mode == "latest"), return list(value, delta, tooltip)
   date_fmt = "%Y-%m-%d"                      # formatting for date in tooltip

@@ -7,11 +7,6 @@ vacancies_industry_stats_card_ui <- function(id) {
 
   tagList(
 
-    div(class = "govuk-grid-row",
-      uiOutput(ns("card_all_vacancies")),
-      uiOutput(ns("card_total_services"))
-    ),
-
     # --- Industry breakdown card ---
     mod_govuk_data_vis_card_ui(
       id = ns("vacancies_industry_card"),
@@ -158,21 +153,6 @@ vacancies_industry_stats_card_server <- function(id, conn = APP_DB$pool) {
       )
     })
 
-    # Snapshot: latest time_period within filtered range (drives stat cards)
-    snapshot_df <- reactive({
-      df <- dat()$data
-      req(nrow(df) > 0)
-      latest_period <- max(df$time_period, na.rm = TRUE)
-      df %>%
-        dplyr::filter(time_period == latest_period) %>%
-        dplyr::filter(!is.na(value), value > 0)
-    })
-
-    aggregates_df <- reactive({
-      snapshot_df() %>%
-        dplyr::filter(sic_section %in% !!AGG_CODES)
-    })
-
     # Time series of non-aggregate sections, with optional SIC picker filter
     filtered_long_df <- reactive({
       df <- dat()$data
@@ -197,45 +177,6 @@ vacancies_industry_stats_card_server <- function(id, conn = APP_DB$pool) {
     # ---- Outputs ----
     output$sql_query <- renderText({ dat()$sql })
 
-    # Aggregate stat cards — All vacancies (B-S) and Total services (G-S)
-    output$card_all_vacancies <- renderUI({
-      agg <- aggregates_df()
-      row <- agg %>% dplyr::filter(sic_section == "B-S") %>% dplyr::slice(1)
-      req(nrow(row) == 1)
-      snap_lbl <- format(row$time_period[[1]], "%b %Y")
-      govuk_stats_card(
-        id       = session$ns("all_vacancies"),
-        title    = "All Vacancies (000s)",
-        headline = row$value[[1]],
-        delta    = NULL,
-        period   = snap_lbl,
-        good_if_increase = TRUE,
-        format_headline  = govuk_format_number,
-        show_info  = TRUE,
-        info_text  = "Total vacancies across all industries (SIC B-S) (000s).",
-        info_icon  = "i"
-      )
-    })
-
-    output$card_total_services <- renderUI({
-      agg <- aggregates_df()
-      row <- agg %>% dplyr::filter(sic_section == "G-S") %>% dplyr::slice(1)
-      req(nrow(row) == 1)
-      snap_lbl <- format(row$time_period[[1]], "%b %Y")
-      govuk_stats_card(
-        id       = session$ns("total_services"),
-        title    = paste0("Total Services (SIC ", row$sic_section[[1]], ") (000s)"),
-        headline = row$value[[1]],
-        delta    = NULL,
-        period   = snap_lbl,
-        good_if_increase = TRUE,
-        format_headline  = govuk_format_number,
-        show_info  = TRUE,
-        info_text  = "Aggregate of all service industry sections (SIC G-S) (000s).",
-        info_icon  = "i"
-      )
-    })
-
     output$vac_table <- reactable::renderReactable({
       df <- industry_df(); req(nrow(df) > 0)
       reactable::reactable(
@@ -257,77 +198,17 @@ vacancies_industry_stats_card_server <- function(id, conn = APP_DB$pool) {
       ct <- input$chart_type %||% "treemap"
 
       if (ct == "treemap") {
-        df       <- industry_df(); req(nrow(df) > 0)
-        snap_lbl <- format(max(df$time_period, na.rm = TRUE), "%b %Y")
-
-        textinfo_map <- c(
-          both  = "label+value+percent parent",
-          label = "label",
-          value = "value+percent parent"
+        df <- industry_df(); req(nrow(df) > 0)
+        dbt_build_treemap(
+          df         = df,
+          label_col  = "business_metric",
+          title_text = "Vacancies by Industry",
+          snapshot_label = format(max(df$time_period, na.rm = TRUE), "%b %Y"),
+          hover_unit_label = "Vacancies (000s)",
+          download_filename_prefix = "vacancies_by_industry",
+          colour_by  = input$colour_by  %||% "sic_section",
+          label_mode = input$label_mode %||% "both"
         )
-        textinfo_val <- textinfo_map[[ input$label_mode %||% "both" ]]
-
-        colour_by <- input$colour_by %||% "sic_section"
-
-        if (colour_by == "sic_section") {
-          sic_levels <- unique(df$sic_section)
-          pal        <- rep(dbt_palettes$dbt$extended,
-                            length.out = length(sic_levels))
-          colour_vec <- pal[ match(df$sic_section, sic_levels) ]
-
-          marker_cfg <- list(
-            colors = colour_vec,
-            line   = list(width = 1.5, color = "#ffffff")
-          )
-        } else {
-          v_norm <- (df$value - min(df$value)) / (max(df$value) - min(df$value) + 1e-9)
-          seq_pal <- grDevices::colorRampPalette(
-            c("#b0c9e1", "#4174a3", "#00285f")
-          )(100)
-          colour_vec <- seq_pal[ pmax(1L, ceiling(v_norm * 100)) ]
-
-          marker_cfg <- list(
-            colors = colour_vec,
-            line   = list(width = 1.5, color = "#ffffff")
-          )
-        }
-
-        plotly::plot_ly(
-          data       = df,
-          type       = "treemap",
-          labels     = ~business_metric,
-          parents    = ~"",
-          values     = ~value,
-          textinfo   = textinfo_val,
-          hovertemplate = paste0(
-            "<b>%{label}</b><br>",
-            "SIC section: ", df$sic_section, "<br>",
-            "Vacancies (000s): %{value:,.1f}<br>",
-            "Share: %{percentParent:.1%}<extra></extra>"
-          ),
-          marker     = marker_cfg,
-          textfont   = list(family = "GDS Transport, Arial, sans-serif", size = 11)
-        ) %>%
-          plotly::layout(
-            title = list(
-              text = paste0("<b>Vacancies by Industry</b><br>",
-                            "<sup>Snapshot: ", snap_lbl, " \u2014 values in 000s</sup>"),
-              font = list(family = "GDS Transport, Arial, sans-serif",
-                          size = 14, color = "#0b0c0c"),
-              x = 0, xanchor = "left"
-            ),
-            margin    = list(t = 60, l = 0, r = 0, b = 0),
-            paper_bgcolor = "#ffffff",
-            font      = list(family = "GDS Transport, Arial, sans-serif")
-          ) %>%
-          plotly::config(
-            displayModeBar = TRUE,
-            modeBarButtonsToRemove = c("lasso2d", "select2d"),
-            toImageButtonOptions  = list(
-              format   = "svg",
-              filename = paste0("vacancies_by_industry_", snap_lbl)
-            )
-          )
       } else {
         df <- filtered_long_df(); req(nrow(df) > 0)
         dbt_ts_plot(
